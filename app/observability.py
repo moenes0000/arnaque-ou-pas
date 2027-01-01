@@ -16,6 +16,7 @@ from prometheus_client import Counter, Histogram, make_asgi_app
 # Métriques : des compteurs que Prometheus vient lire sur /metrics
 REQUESTS = Counter("http_requests_total", "Nombre de requêtes", ["method", "path", "status"])
 DURATION = Histogram("http_request_duration_seconds", "Temps de réponse", ["path"])
+METHODS = {"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"}
 VERDICTS = Counter("verdicts_total", "Nombre d'analyses par verdict", ["verdict"])
 
 # Logs : une ligne JSON par requête
@@ -35,13 +36,15 @@ def setup(app: FastAPI) -> None:
 
     @app.middleware("http")
     async def observe(request: Request, call_next):
-        if request.url.path.startswith("/metrics"):
+        if request.url.path in ("/metrics", "/metrics/"):
             return await call_next(request)  # les lectures de Prometheus ne comptent pas
         start, status, error = time.perf_counter(), 500, None
         with tracer.start_as_current_span(f"{request.method} {request.url.path}") as span:
             try:
                 response = await call_next(request)
                 status = response.status_code
+                response.headers["X-Content-Type-Options"] = "nosniff"
+                response.headers["Cross-Origin-Resource-Policy"] = "same-origin"
                 return response
             except Exception as exc:
                 error = type(exc).__name__
@@ -50,7 +53,8 @@ def setup(app: FastAPI) -> None:
                 seconds = time.perf_counter() - start
                 # Le modèle de route évite de créer une métrique par adresse inconnue
                 path = getattr(request.scope.get("route"), "path", "autre")
-                REQUESTS.labels(request.method, path, status).inc()
+                method = request.method if request.method in METHODS else "AUTRE"
+                REQUESTS.labels(method, path, status).inc()
                 DURATION.labels(path).observe(seconds)
                 span.set_attribute("http.response.status_code", status)
                 # Jamais le texte du message : il est privé
