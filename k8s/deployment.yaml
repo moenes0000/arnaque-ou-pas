@@ -1,0 +1,38 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: arnaque-ou-pas
+spec:
+  replicas: 2                 # 2 copies de l'API
+  selector:
+    matchLabels:
+      app: arnaque-ou-pas
+  template:
+    metadata:
+      labels:
+        app: arnaque-ou-pas
+    spec:
+      containers:
+        - name: api
+          image: moenesgasmi/arnaque-ou-pas:latest
+          ports:
+            - containerPort: 8000
+          readinessProbe:     # prête à recevoir des requêtes ?
+            httpGet:
+              path: /health
+              port: 8000
+          livenessProbe:      # toujours vivante ? sinon, redémarrage
+            httpGet:
+              path: /health
+              port: 8000
+            initialDelaySeconds: 10
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false

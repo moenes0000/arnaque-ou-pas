@@ -1,0 +1,10 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: arnaque-ou-pas
+spec:
+  selector:
+    app: arnaque-ou-pas       # envoie les requêtes vers ces copies
+  ports:
+    - port: 80
+      targetPort: 8000

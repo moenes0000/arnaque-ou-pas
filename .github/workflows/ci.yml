@@ -72,3 +72,21 @@ jobs:
         run: echo "$DOCKERHUB_TOKEN" | docker login -u "${{ secrets.DOCKERHUB_USERNAME }}" --password-stdin
       - run: docker build -t "$IMAGE:latest" -t "$IMAGE:${{ github.sha }}" .
       - run: docker push --all-tags "$IMAGE"
+
+  # 5. Déploiement dans un cluster Kubernetes (kind) créé pour l'occasion
+  deploy:
+    needs: publish
+    runs-on: ubuntu-latest
+    env:
+      IMAGE: ${{ secrets.DOCKERHUB_USERNAME }}/arnaque-ou-pas
+    steps:
+      - uses: actions/checkout@v7
+      - run: kind create cluster --wait 120s
+      - run: kubectl apply -f k8s/
+      - run: kubectl set image deployment/arnaque-ou-pas "api=$IMAGE:${{ github.sha }}"
+      - run: kubectl rollout status deployment/arnaque-ou-pas --timeout=180s
+      - run: kubectl get pods,services
+      - name: L'API répond depuis Kubernetes
+        run: |
+          kubectl port-forward service/arnaque-ou-pas 8080:80 &
+          curl --retry 10 --retry-all-errors --retry-delay 1 -f http://localhost:8080/health
