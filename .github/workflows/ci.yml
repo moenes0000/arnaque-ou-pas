@@ -1,0 +1,74 @@
+name: CI/CD
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  # 1. Les tests : est-ce que l'API donne les bons résultats ?
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - run: pip install -r requirements-dev.txt
+      - run: pytest
+
+  # 2. SAST : Bandit lit le code et cherche des failles
+  sast:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - run: pip install bandit==1.9.4
+      - run: bandit -r app -f txt -o bandit-report.txt
+      - run: cat bandit-report.txt
+        if: always()
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: sast-bandit
+          path: bandit-report.txt
+
+  # 3. DAST : ZAP teste l'API pendant qu'elle tourne
+  dast:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker build -t arnaque-ou-pas .
+      - run: docker run -d --name api -p 8000:8000 arnaque-ou-pas
+      - run: curl --retry 10 --retry-all-errors --retry-delay 1 -f http://localhost:8000/health
+      - name: Scan ZAP
+        run: |
+          mkdir zap && chmod 777 zap
+          docker run --rm --network host -v "$PWD/zap:/zap/wrk:rw" ghcr.io/zaproxy/zaproxy:stable \
+            zap-api-scan.py -t http://localhost:8000/openapi.json -f openapi -r zap-report.html -I
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: dast-zap
+          path: zap/zap-report.html
+
+  # 4. Publication sur Docker Hub, seulement sur main et si tout est vert
+  publish:
+    needs: [test, sast, dast]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    env:
+      IMAGE: ${{ secrets.DOCKERHUB_USERNAME }}/arnaque-ou-pas
+    steps:
+      - uses: actions/checkout@v7
+      - name: Connexion à Docker Hub
+        env:
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: echo "$DOCKERHUB_TOKEN" | docker login -u "${{ secrets.DOCKERHUB_USERNAME }}" --password-stdin
+      - run: docker build -t "$IMAGE:latest" -t "$IMAGE:${{ github.sha }}" .
+      - run: docker push --all-tags "$IMAGE"
