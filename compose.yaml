@@ -1,0 +1,6 @@
+services:
+  api:
+    build: .
+    image: arnaque-ou-pas
+    ports:
+      - "8000:8000"
