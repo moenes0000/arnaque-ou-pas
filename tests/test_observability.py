@@ -29,3 +29,20 @@ def test_errors_are_logged(caplog, monkeypatch):
     assert client.post("/analyze", json={"text": "bonjour"}).status_code == 500
     logs = [json.loads(r.message) for r in caplog.records if r.name == "arnaque"]
     assert logs[-1]["level"] == "ERROR" and logs[-1]["error"] == "ValueError"
+
+
+def test_path_starting_with_metrics_is_logged(caplog):
+    assert client.get("/metrics-secret").status_code == 404
+    assert json.loads(caplog.records[-1].message)["path"] == "autre"
+
+
+def test_invented_methods_are_grouped():
+    client.request("ABC", "/inconnu")
+    metrics = client.get("/metrics/").text
+    assert 'method="AUTRE"' in metrics and 'method="ABC"' not in metrics
+
+
+def test_security_headers():
+    headers = client.get("/health").headers
+    assert headers["X-Content-Type-Options"] == "nosniff"
+    assert headers["Cross-Origin-Resource-Policy"] == "same-origin"
