@@ -5,7 +5,10 @@ import unicodedata
 from fastapi import FastAPI
 from pydantic import BaseModel, Field
 
+from app import observability
+
 app = FastAPI(title="Arnaque ou pas ?")
+observability.setup(app)
 
 # Chaque règle : (nom, mots recherchés sans accents, points, explication)
 RULES = [
@@ -63,4 +66,8 @@ def rules():
 
 @app.post("/analyze")
 def analyze(message: Message):
-    return analyze_text(message.text)
+    with observability.tracer.start_as_current_span("appliquer les règles") as span:
+        result = analyze_text(message.text)
+        span.set_attribute("score", result["score"])
+    observability.VERDICTS.labels(result["verdict"]).inc()
+    return result
